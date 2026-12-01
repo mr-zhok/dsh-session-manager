@@ -4,3 +4,10 @@ node_modules/
 
 # Local DSH diagnostic logs
 web-*.log
+
+# 记忆系统（本机私有，不进版本库）
+.dsh/
+AGENTS.local.md
+
+# 本地截图素材，仅供 AI 识图，不进版本库
+图片/

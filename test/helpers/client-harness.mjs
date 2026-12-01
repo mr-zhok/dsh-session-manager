@@ -337,7 +337,9 @@ export function mountClient({ sessions = [], current = "", archivedIds = [], wor
         const body = options?.body ? JSON.parse(options.body) : {};
         data = { ok: true, result: { sessionId: body.sessionId, deleted: true } };
       } else if (typeof url === "string" && url.startsWith("/session-manager/api/delete-preview")) {
-        data = fetchDeletePreview ? await fetchDeletePreview(options, url) : { ok: true, result: { subagentCount: 0 } };
+        // 真实宿主一定会签发 previewToken；不签发的话客户端会正确地禁用
+        // 确认按钮，所以默认 mock 必须发 token，否则测的是"删不掉"。
+        data = fetchDeletePreview ? await fetchDeletePreview(options, url) : { ok: true, result: { subagentCount: 0, previewToken: "mock-preview-token" } };
       } else if (typeof url === "string" && url.startsWith("/session-manager/api/preset-scan")) {
         data = fetchPresetScan ? await fetchPresetScan(options, url) : {
           ok: true,

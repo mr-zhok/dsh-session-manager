@@ -15,7 +15,7 @@ function baseContext(overrides = {}) {
   if (hasPm) {
     if (overrides.pluginManager) {
       pm = {
-        listBundles: async () => [{ name: "dsh-session-manager", source: "^0.7.3" }],
+        listBundles: async () => [{ name: "@zhang/dsh-session-manager", source: "^0.7.3" }],
         ...overrides.pluginManager,
       };
     } else {
@@ -23,7 +23,7 @@ function baseContext(overrides = {}) {
     }
   } else {
     pm = {
-      listBundles: async () => [{ name: "dsh-session-manager", source: "^0.7.3" }],
+      listBundles: async () => [{ name: "@zhang/dsh-session-manager", source: "^0.7.3" }],
     };
   }
 
@@ -47,9 +47,9 @@ function baseContext(overrides = {}) {
 
 function createMockProfileDir(version = PLUGIN_VERSION) {
   const dir = join(tmpdir(), "sm-mock-profile-" + Date.now() + "-" + Math.random().toString(36).slice(2));
-  const pkgDir = join(dir, "node_modules", "dsh-session-manager");
+  const pkgDir = join(dir, "node_modules", "@zhang", "dsh-session-manager");
   mkdirSync(join(pkgDir, "lib"), { recursive: true });
-  writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "dsh-session-manager", version }, null, 2), "utf8");
+  writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@zhang/dsh-session-manager", version }, null, 2), "utf8");
   writeFileSync(join(pkgDir, "lib", "index.js"), "// mock server entry", "utf8");
   writeFileSync(join(pkgDir, "lib", "client.js"), "// mock client entry", "utf8");
   return {
@@ -59,7 +59,7 @@ function createMockProfileDir(version = PLUGIN_VERSION) {
       try { rmSync(dir, { recursive: true, force: true }); } catch (_) {}
     },
     setVersion(v) {
-      writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "dsh-session-manager", version: v }, null, 2), "utf8");
+      writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@zhang/dsh-session-manager", version: v }, null, 2), "utf8");
     }
   };
 }
@@ -127,9 +127,9 @@ test("POST /update/install: calls pluginManager.installBundle when available", a
 
     assert.equal(res.status, 200);
     assert.equal(res.data.ok, true);
-    assert.equal(requestedSpec, "dsh-session-manager@1.5.0");
+    assert.equal(requestedSpec, "@zhang/dsh-session-manager@1.5.0");
     assert.equal(res.data.result.application, "restart-required");
-    assert.equal(res.data.result.spec, "dsh-session-manager@1.5.0");
+    assert.equal(res.data.result.spec, "@zhang/dsh-session-manager@1.5.0");
   } finally {
     mockProfile.cleanup();
   }
@@ -196,7 +196,7 @@ test("GET /update/check: uses custom registry query parameter when provided", as
 
     assert.equal(res.status, 200);
     assert.equal(res.data.ok, true);
-    assert.ok(fetchedUrl.startsWith("https://registry.npmmirror.com/dsh-session-manager/latest"));
+    assert.ok(fetchedUrl.startsWith("https://registry.npmmirror.com/@zhang/dsh-session-manager/latest"));
     assert.equal(res.data.result.latestVersion, "2.0.0");
     assert.equal(res.data.result.hasUpdate, true);
   } finally {
@@ -296,8 +296,8 @@ test("POST /update/install: in HMR mode, calls removeBundle then installBundle",
     assert.equal(res.data.ok, true);
     assert.equal(res.data.result.application, "applied");
     assert.deepEqual(calls, [
-      ["remove", "dsh-session-manager"],
-      ["install", "dsh-session-manager@2.0.0"]
+      ["remove", "@zhang/dsh-session-manager"],
+      ["install", "@zhang/dsh-session-manager@2.0.0"]
     ]);
   } finally {
     mockProfile.cleanup();
@@ -334,9 +334,9 @@ test("POST /update/install: in HMR mode, rolls back to old version when installB
     assert.ok(res.data.error.includes("Tarball checksum mismatch"));
     assert.ok(res.data.error.includes("已自动恢复旧版本"));
     assert.deepEqual(calls, [
-      ["remove", "dsh-session-manager"],
-      ["install", "dsh-session-manager@2.0.0"],
-      ["install", "dsh-session-manager@" + PLUGIN_VERSION]
+      ["remove", "@zhang/dsh-session-manager"],
+      ["install", "@zhang/dsh-session-manager@2.0.0"],
+      ["install", "@zhang/dsh-session-manager@" + PLUGIN_VERSION]
     ]);
   } finally {
     mockProfile.cleanup();
@@ -506,7 +506,7 @@ test("POST /update/install: non-HMR mode installs directly without calling remov
     assert.equal(res.status, 200);
     assert.equal(res.data.ok, true);
     assert.equal(removeCalled, false, "removeBundle must not be called in non-HMR mode");
-    assert.equal(installedSpec, "dsh-session-manager@2.0.0");
+    assert.equal(installedSpec, "@zhang/dsh-session-manager@2.0.0");
     assert.equal(res.data.result.application, "restart-required");
   } finally {
     mockProfile.cleanup();
@@ -542,7 +542,7 @@ test("POST /update/install: failure in HMR triggers rollback; when rollback fail
 test("POST /update/install: post-install disk verification failure triggers rollback in HMR (P1-2)", async () => {
   const testDir = join(tmpdir(), "sm-update-verify-test-" + Date.now());
   mkdirSync(testDir, { recursive: true });
-  const pkgDir = join(testDir, "node_modules", "dsh-session-manager");
+  const pkgDir = join(testDir, "node_modules", "@zhang", "dsh-session-manager");
   mkdirSync(pkgDir, { recursive: true });
 
   try {
@@ -554,13 +554,13 @@ test("POST /update/install: post-install disk verification failure triggers roll
       installBundle: async (spec) => {
         if (spec.includes("2.0.0")) {
           // Simulate bad installation: package.json has wrong version and missing entry files
-          writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "dsh-session-manager", version: "1.9.9" }));
+          writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@zhang/dsh-session-manager", version: "1.9.9" }));
           return { application: "applied" };
         }
         if (spec.includes(PLUGIN_VERSION)) {
           rolledBackSpec = spec;
           // Restore old version correctly
-          writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "dsh-session-manager", version: PLUGIN_VERSION }));
+          writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@zhang/dsh-session-manager", version: PLUGIN_VERSION }));
           mkdirSync(join(pkgDir, "lib"), { recursive: true });
           writeFileSync(join(pkgDir, "lib", "index.js"), "// ok");
           writeFileSync(join(pkgDir, "lib", "client.js"), "// ok");
@@ -576,7 +576,7 @@ test("POST /update/install: post-install disk verification failure triggers roll
     assert.equal(res.status, 500);
     assert.equal(res.data.ok, false);
     assert.equal(res.data.rolledBack, true);
-    assert.equal(rolledBackSpec, "dsh-session-manager@" + PLUGIN_VERSION);
+    assert.equal(rolledBackSpec, "@zhang/dsh-session-manager@" + PLUGIN_VERSION);
     assert.ok(res.data.error.includes("校验失败") || res.data.error.includes("不匹配"));
   } finally {
     try { rmSync(testDir, { recursive: true, force: true }); } catch (_) {}
@@ -625,9 +625,9 @@ test("GET /update/status: returns matching task or superseded for taskId (P1-3)"
   mkdirSync(testDir, { recursive: true });
 
   try {
-    const pkgDir = join(testDir, "node_modules", "dsh-session-manager");
+    const pkgDir = join(testDir, "node_modules", "@zhang", "dsh-session-manager");
     mkdirSync(join(pkgDir, "lib"), { recursive: true });
-    writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "dsh-session-manager", version: "2.0.0" }));
+    writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@zhang/dsh-session-manager", version: "2.0.0" }));
     writeFileSync(join(pkgDir, "lib", "index.js"), "// ok");
     writeFileSync(join(pkgDir, "lib", "client.js"), "// ok");
 
@@ -658,7 +658,7 @@ test("GET /update/status: returns matching task or superseded for taskId (P1-3)"
 
 test("GET /update/check and POST /update/install: installation and unknown sources are rejected (P1-4)", async () => {
   const pmInst = {
-    listBundles: async () => [{ name: "dsh-session-manager", availability: "installation" }],
+    listBundles: async () => [{ name: "@zhang/dsh-session-manager", availability: "installation" }],
     installBundle: async () => ({ application: "applied" }),
   };
   const hostInst = mountPlugin(baseContext({ pluginManager: pmInst }));
@@ -741,10 +741,10 @@ test("POST /update/install: in HMR mode, removes faulty new version before insta
     // 3. remove dsh-session-manager (P0-2: cleanup of faulty new version)
     // 4. install dsh-session-manager@<current> (reinstall of old version)
     assert.deepEqual(operations, [
-      { op: "remove", name: "dsh-session-manager" },
-      { op: "install", spec: "dsh-session-manager@2.0.0" },
-      { op: "remove", name: "dsh-session-manager" },
-      { op: "install", spec: "dsh-session-manager@" + PLUGIN_VERSION }
+      { op: "remove", name: "@zhang/dsh-session-manager" },
+      { op: "install", spec: "@zhang/dsh-session-manager@2.0.0" },
+      { op: "remove", name: "@zhang/dsh-session-manager" },
+      { op: "install", spec: "@zhang/dsh-session-manager@" + PLUGIN_VERSION }
     ]);
   } finally {
     mockProfile.cleanup();
@@ -818,7 +818,7 @@ test("POST /update/install: resolves latest concrete version and validates again
 
     assert.equal(res.status, 200);
     assert.equal(res.data.ok, true);
-    assert.equal(installedSpec, "dsh-session-manager@3.2.1");
+    assert.equal(installedSpec, "@zhang/dsh-session-manager@3.2.1");
     assert.equal(res.data.result.version, "3.2.1");
   } finally {
     globalThis.fetch = origFetch;
@@ -1025,7 +1025,7 @@ test('native updateBundle is preferred and receives exact version, registry and 
     const response = await host.request('/update/install', { version: '9.9.0', registry: 'https://registry.npmmirror.com' });
     assert.equal(response.status, 200);
     assert.equal(response.data.result.application, 'restart-required');
-    assert.equal(called.name, 'dsh-session-manager');
+    assert.equal(called.name, '@zhang/dsh-session-manager');
     assert.equal(called.version, '9.9.0');
     assert.equal(called.options.registry, 'https://registry.npmmirror.com');
     assert.equal(called.options.requestId, response.data.result.taskId);

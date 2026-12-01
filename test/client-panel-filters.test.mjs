@@ -479,14 +479,16 @@ test("panel: filter buttons (全部 / 未归档 / 已归档) match the size of t
 });
 
 
-test("panel: header is a flex row with centered title, github anchor at left and close at right", async t => {
-  // The session manager header is a display:flex row with relative positioning:
-  // a GitHub anchor (left), a centered title (absolute 50% for whole-window centering),
-  // and a close button (right).
+test("panel: header is a flex row with centered title and close at right", async t => {
+  // The session manager header is a display:flex row with relative positioning,
+  // a centered title (absolute 50% for whole-window centering) and a close
+  // button (right). The GitHub / npm icons on the left were removed in this
+  // fork: they pointed at the upstream repo and an upstream update feed.
   assert.match(SRC, /\.sm-panelDialog \.sm-nativeDialogHeader\{display:flex/);
   assert.match(SRC, /\.sm-panelDialog \.sm-nativeDialogTitle\{[^}]*text-align:center/);
   assert.match(SRC, /\.sm-panelDialog \.sm-nativeDialogTitle\{[^}]*position:absolute/);
-  assert.match(SRC, /\.sm-panelHeaderGithub/);
+  assert.ok(!SRC.includes("sm-panelHeaderGithub"), "header must not carry a GitHub icon");
+  assert.ok(!SRC.includes("sm-panelHeaderWhale"), "header must not carry the npm update icon");
 });
 
 test("panel: bulk-mode toggle is ADJACENT to 全选当前筛选 (no spacer between them), BulkActionBar is a standalone row", async t => {

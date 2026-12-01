@@ -70,8 +70,9 @@ test("bulk: every /batch-eligible action label is present in both dictionaries",
   }
 });
 
-test("bulk: runBatch forwards abort / progress / payload to /batch", () => {
-  assert.match(SRC, /body: JSON\.stringify\(\{ action, sessionIds: sessionIds \|\| \[\], payload: payload \|\| \{\} \}\)/);
+test("bulk: runBatch forwards abort / progress / payload / previewToken to /batch", () => {
+  // 删除必须带预览凭据（宿主会校验），其余动作不会用到它，所以是同一个请求体。
+  assert.match(SRC, /body: JSON\.stringify\(\{ action, sessionIds: sessionIds \|\| \[\], payload: payload \|\| \{\}, previewToken \}\)/);
   assert.match(SRC, /method: "POST"/);
   assert.match(SRC, /headers: \{ "content-type": "application\/json" \}/);
 });

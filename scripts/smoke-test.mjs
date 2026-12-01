@@ -68,8 +68,7 @@ if (!expectFail.data.ok) {
 }
 
 for (const [path, body] of [
-  ["/unarchive", { sessionId: FAKE }],
-  ["/delete", { sessionId: FAKE }]
+  ["/unarchive", { sessionId: FAKE }]
 ]) {
   try {
     const data = await callPost(path, body);
@@ -78,6 +77,33 @@ for (const [path, body] of [
     failures++;
     console.error(`FAIL POST ${path} -> ${error.message}`);
   }
+}
+
+// Deletion now requires a single-use receipt from /delete-preview. Smoke both
+// halves: a tokenless delete must be refused, and a previewed one must pass
+// for a nonexistent id (still idempotent).
+try {
+  const preview = await callGet(`/delete-preview?sessionId=${encodeURIComponent(FAKE)}`);
+  const token = preview?.result?.previewToken;
+  if (typeof token !== "string" || token === "") {
+    failures++;
+    console.error("FAIL GET /delete-preview -> no previewToken issued");
+  } else {
+    console.log("OK   GET /delete-preview -> issued a receipt");
+    const data = await callPost("/delete", { sessionId: FAKE, previewToken: token });
+    console.log(`OK   POST /delete (with receipt) -> ${JSON.stringify(data.result ?? data)}`);
+  }
+} catch (error) {
+  failures++;
+  console.error(`FAIL GET /delete-preview -> ${error.message}`);
+}
+
+try {
+  await callPost("/delete", { sessionId: FAKE });
+  failures++;
+  console.error("FAIL POST /delete (no receipt) -> unexpectedly accepted");
+} catch (error) {
+  console.log(`OK   POST /delete (no receipt) -> refused: ${error.message}`);
 }
 
 // Test GET endpoints

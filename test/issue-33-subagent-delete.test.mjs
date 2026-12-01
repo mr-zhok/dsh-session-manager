@@ -156,7 +156,7 @@ test("issue #33: deleting parent session cascades to multi-level subagents and p
   assert.deepEqual(subIds, ["sub-1", "sub-2"]);
 
   // Delete parent-1
-  const delRes = await plugin.request("/delete", { sessionId: "parent-1" });
+  const delRes = await plugin.deleteWithPreview("parent-1");
   assert.equal(delRes.status, 200);
   assert.equal(delRes.data.ok, true);
   assert.equal(delRes.data.result.sessionId, "parent-1");
@@ -206,7 +206,7 @@ test("issue #33: active subagent is safely stopped without disposing the host sc
   f.liveAgents.set("sub-running", mockAgent);
 
   const plugin = f.mount();
-  const delRes = await plugin.request("/delete", { sessionId: "parent-active" });
+  const delRes = await plugin.deleteWithPreview("parent-active");
 
   assert.equal(delRes.status, 200);
   assert.equal(delRes.data.ok, true);
@@ -232,7 +232,7 @@ test("issue #33: deletion is rejected when active subagent cannot be safely stop
   f.liveAgents.set("sub-unstoppable", unstoppableAgent);
 
   const plugin = f.mount();
-  const delRes = await plugin.request("/delete", { sessionId: "parent-busy" });
+  const delRes = await plugin.deleteWithPreview("parent-busy");
 
   assert.equal(delRes.status, 500);
   assert.equal(delRes.data.ok, false);
@@ -262,10 +262,7 @@ test("issue #33: batch delete deduplicates cascaded subagents without double del
   assert.equal(previewRes.data.result.subagents[0].id, "s1");
 
   // Batch delete with both parent and subagent in the list
-  const res = await plugin.request("/batch", {
-    action: "delete",
-    sessionIds: ["p1", "s1", "p2"]
-  });
+  const res = await plugin.batchDeleteWithPreview(["p1", "s1", "p2"]);
 
   assert.equal(res.status, 200);
   assert.equal(res.data.ok, true);
@@ -308,7 +305,7 @@ test("issue #33: cold session with agents.get() throwing error does not break pr
   assert.equal(previewRes.data.result.subagentCount, 1);
   assert.equal(previewRes.data.result.subagents[0].id, "sub-cold");
 
-  const delRes = await plugin.request("/delete", { sessionId: "parent-cold" });
+  const delRes = await plugin.deleteWithPreview("parent-cold");
   assert.equal(delRes.status, 200);
   assert.equal(delRes.data.ok, true);
   assert.equal(delRes.data.result.subagentCount, 1);
@@ -346,7 +343,7 @@ test("issue #33: refuses cascade deletion when session scan is incomplete or err
   assert.match(previewRes.data.error, /扫描子智能体会话失败/);
 
   // Delete must also reject with 500 and NOT delete anything
-  const delRes = await plugin.request("/delete", { sessionId: "parent-incomplete" });
+  const delRes = await plugin.deleteWithPreview("parent-incomplete");
   assert.equal(delRes.status, 500);
   assert.equal(delRes.data.ok, false);
   assert.match(delRes.data.error, /扫描子智能体会话失败/);
@@ -373,7 +370,7 @@ test("issue #33: pre-delete validation: directory validation failure aborts befo
 
   const plugin = f.mount();
 
-  const delRes = await plugin.request("/delete", { sessionId: "parent-safe" });
+  const delRes = await plugin.deleteWithPreview("parent-safe");
   assert.equal(delRes.status, 500);
   assert.equal(delRes.data.ok, false);
 
@@ -402,10 +399,7 @@ test("issue #33: descendant-first deletion order and midway partial failure repo
   const plugin = f.mount();
 
   // Test in /batch to verify accurate reporting of partial failure
-  const batchRes = await plugin.request("/batch", {
-    action: "delete",
-    sessionIds: ["p-order"]
-  });
+  const batchRes = await plugin.batchDeleteWithPreview(["p-order"]);
 
   assert.equal(batchRes.status, 200);
   assert.equal(batchRes.data.ok, true);
@@ -450,7 +444,7 @@ test("issue #33: subagent archive record cleanup failure aggregates warning with
   const archivesPath = join(archiveDir, "workspace-archives.v1.json");
   await fs.writeFile(archivesPath, "{ corrupt json }");
 
-  const delRes = await plugin.request("/delete", { sessionId: "p-warn" });
+  const delRes = await plugin.deleteWithPreview("p-warn");
   assert.equal(delRes.status, 200);
   assert.equal(delRes.data.ok, true);
   assert.ok(Array.isArray(delRes.data.result.warnings) && delRes.data.result.warnings.length > 0, "Warnings should be aggregated");
@@ -486,7 +480,7 @@ test("issue #33: /delete accurately reports partial failure when all subagents d
 
   const plugin = f.mount();
 
-  const res = await plugin.request("/delete", { sessionId: "p-fail" });
+  const res = await plugin.deleteWithPreview("p-fail");
   assert.equal(res.status, 500);
   assert.equal(res.data.ok, false);
   assert.equal(res.data.partialFailure, true);
@@ -525,10 +519,7 @@ test("issue #33: /batch accurately reports partial failure and cascades when par
   const plugin = f.mount();
 
   // Request batch delete with both parent and the subagent
-  const batchRes = await plugin.request("/batch", {
-    action: "delete",
-    sessionIds: ["p-batch-fail", "sub-bf1"]
-  });
+  const batchRes = await plugin.batchDeleteWithPreview(["p-batch-fail", "sub-bf1"]);
 
   assert.equal(batchRes.status, 200);
   assert.equal(batchRes.data.ok, true);
@@ -575,7 +566,7 @@ test("issue #33: /delete accurately reports partial failure when subagent fails 
 
   const plugin = f.mount();
 
-  const res = await plugin.request("/delete", { sessionId: "p-midway" });
+  const res = await plugin.deleteWithPreview("p-midway");
   assert.equal(res.status, 500);
   assert.equal(res.data.ok, false);
   assert.equal(res.data.partialFailure, true);
@@ -583,4 +574,77 @@ test("issue #33: /delete accurately reports partial failure when subagent fails 
   // sub-m2 was deleted first (descendant-first)
   assert.deepEqual(res.data.deletedSubagents, ["sub-m2"]);
   assert.deepEqual(res.data.remainingSessions, ["p-midway", "sub-m1"]);
+});
+
+test("issue #66: a subagent spawned after the preview blocks the delete (409) and deletes nothing", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "p-late", header: { origin: "user" } });
+  await f.stage({ id: "sub-early", header: { origin: "subagent", parentSession: "p-late" } });
+
+  const plugin = f.mount();
+
+  // Preview sees only sub-early, and hands back the receipt the user confirmed.
+  const preview = await plugin.request("/delete-preview?sessionId=p-late", undefined, "GET");
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.result.subagentCount, 1);
+  const token = preview.data.result.previewToken;
+  assert.equal(typeof token, "string");
+
+  // A new subagent appears between preview and delete: outside the confirmed scope.
+  await f.stage({ id: "sub-late", header: { origin: "subagent", parentSession: "p-late" } });
+
+  const res = await plugin.request("/delete", { sessionId: "p-late", previewToken: token });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.ok, false);
+  assert.equal(res.data.code, "delete-preview-required");
+  assert.match(res.data.error, /子会话范围已变化/);
+
+  // Nothing may be removed: not the parent, not either subagent.
+  for (const id of ["p-late", "sub-early", "sub-late"]) {
+    const stat = await fs.stat(f.artifactPath({ id, cwd: join(f.home, "ws1") }));
+    assert.ok(stat.size > 0, id + " must survive a rejected cascade");
+  }
+});
+
+test("issue #66: delete without a preview token is refused (409) and deletes nothing", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "p-tokenless", header: { origin: "user" } });
+  const plugin = f.mount();
+
+  const res = await plugin.request("/delete", { sessionId: "p-tokenless" });
+  assert.equal(res.status, 409);
+  assert.equal(res.data.code, "delete-preview-required");
+  const stat = await fs.stat(f.artifactPath({ id: "p-tokenless", cwd: join(f.home, "ws1") }));
+  assert.ok(stat.size > 0, "session must survive a tokenless delete");
+});
+
+test("issue #66: a preview token is single-use and bound to its route", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "p-reuse", header: { origin: "user" } });
+  const plugin = f.mount();
+
+  const token = await plugin.previewToken({ sessionId: "p-reuse" });
+  // A single-delete receipt must not authorise a batch delete.
+  const wrongRoute = await plugin.request("/batch", { action: "delete", sessionIds: ["p-reuse"], previewToken: token });
+  assert.equal(wrongRoute.status, 409);
+  assert.equal(wrongRoute.data.code, "delete-preview-required");
+
+  // The failed batch attempt must not have consumed it: the right route still works.
+  const ok = await plugin.request("/delete", { sessionId: "p-reuse", previewToken: token });
+  assert.equal(ok.status, 200);
+
+  // Consumed now: replaying it is refused.
+  const replay = await plugin.request("/delete", { sessionId: "p-reuse", previewToken: token });
+  assert.equal(replay.status, 409);
+});
+
+test("issue #66: a token issued to another peer is refused (409)", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "p-peer", header: { origin: "user" } });
+  const plugin = f.mount();
+
+  const ownerToken = await plugin.previewToken({ sessionId: "p-peer" }, { peer: { id: "peer-a", principal: { kind: "owner" } } });
+  const otherPeer = await plugin.request("/delete", { sessionId: "p-peer", previewToken: ownerToken }, "POST", undefined, {}, { peer: { id: "peer-b", principal: { kind: "owner" } } });
+  assert.equal(otherPeer.status, 409);
+  assert.equal(otherPeer.data.code, "delete-preview-required");
 });

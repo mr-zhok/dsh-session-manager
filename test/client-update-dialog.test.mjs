@@ -130,26 +130,19 @@ test("UpdateDialog: renders in 'error' status with retry and close buttons", () 
   harness.dispose();
 });
 
-test("Panel header: includes Whale update button with click and keydown triggers", () => {
+test("Panel header: update entry lives only in the settings card (no header icon)", () => {
   const harness = mountClient();
   const { updateStore } = harness.exports;
 
-  // Find whale button in panel header
-  const whaleBtn = harness.find(n => n.props?.className?.includes("sm-panelHeaderWhale"))[0];
-  assert.ok(whaleBtn, "Whale icon button must exist in panel header");
+  // The npm update icon used to sit in the panel header. It was removed in this
+  // fork, so the header must expose no update entry at all -- checking for
+  // updates stays available through the DSH settings card.
+  const headerBtn = harness.find(n => n.props?.className?.includes("sm-panelHeaderWhale"))[0];
+  assert.equal(headerBtn, undefined, "panel header must not render an update icon");
 
   updateStore.state.status = "idle";
   updateStore.state.dialogOpen = false;
-
-  // Trigger click
-  whaleBtn.props.onClick({ preventDefault() {} });
-  assert.equal(updateStore.getSnapshot().dialogOpen, true);
-
-  // Reset to idle and closed to trigger Enter key
-  updateStore.state.status = "idle";
-  updateStore.state.dialogOpen = false;
-  whaleBtn.props.onKeyDown({ key: "Enter", preventDefault() {} });
-  assert.equal(updateStore.getSnapshot().dialogOpen, true);
+  assert.equal(updateStore.getSnapshot().dialogOpen, false);
 
   harness.dispose();
 });

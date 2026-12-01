@@ -81,7 +81,7 @@ test("DELETE rejects traversal before cancelling, registry changes or filesystem
 
 test("DELETE validates header id before any side effects", async t => {
   const f = await fixture(t); const staged = await f.stage({ header: { id: "different-id" } });
-  const response = await f.mount().request("/delete", { sessionId: "s1" });
+  const response = await f.mount().deleteWithPreview("s1");
   assert.equal(response.status, 500);
   assert.deepEqual(await fs.readFile(staged.path), staged.bytes);
   assert.deepEqual(f.state.workspaces[0].sessionIds, ["s1"]);
@@ -95,7 +95,7 @@ test("DELETE rejects a junction/symlink session directory without touching its t
   const dir = dirname(f.artifactPath({ id: "s1", cwd: f.source }));
   await fs.mkdir(dirname(dir), { recursive: true });
   await fs.symlink(outside, dir, process.platform === "win32" ? "junction" : "dir");
-  assert.equal((await f.mount().request("/delete", { sessionId: "s1" })).status, 500);
+  assert.equal((await f.mount().deleteWithPreview("s1")).status, 500);
   assert.equal(await fs.readFile(join(outside, "sentinel"), "utf8"), "keep");
   assert.equal(f.emitted.length, 0);
 });
@@ -103,12 +103,12 @@ test("DELETE rejects a junction/symlink session directory without touching its t
 test("DELETE removes only the verified session and remains idempotent", async t => {
   const f = await fixture(t); const one = await f.stage(); const two = await f.stage({ id: "s2" });
   const plugin = f.mount();
-  assert.equal((await plugin.request("/delete", { sessionId: "s1" })).status, 200);
+  assert.equal((await plugin.deleteWithPreview("s1")).status, 200);
   await assert.rejects(fs.stat(dirname(one.path)), { code: "ENOENT" });
   assert.deepEqual(await fs.readFile(two.path), two.bytes);
   assert.deepEqual(f.state.workspaces[0].sessionIds, []);
   assert.deepEqual(f.state.archivedSessionIds, []);
-  assert.equal((await plugin.request("/delete", { sessionId: "s1" })).data.result.filesRemoved, false);
+  assert.equal((await plugin.deleteWithPreview("s1")).data.result.filesRemoved, false);
 });
 
 for (const filename of ["session.jsonl", "session.v2.jsonl.zstd", "session.v3.jsonl.zstd"]) {
@@ -238,7 +238,7 @@ test("DELETE cleans up a blank live session materialized during flush", async t 
   f.live.set("s1", { id: "s1" });
   let path;
   f.ctx.sessions.flush = async () => { path = (await f.stage()).path; };
-  const response = await f.mount().request("/delete", { sessionId: "s1" });
+  const response = await f.mount().deleteWithPreview("s1");
   assert.equal(response.status, 200, response.data.error);
   assert.equal(response.data.result.filesRemoved, true);
   await assert.rejects(fs.stat(path), { code: "ENOENT" });
@@ -345,7 +345,7 @@ test("moving and migrating preserve annotations by ID; successful deletion remov
   assert.equal((await plugin.request("/preset-migrate", { sessionId: "s1", toPreset: "new" })).status, 200);
   let response = await plugin.request("/annotations", undefined, "GET");
   assert.equal(response.data.result.annotations.s1.note, "keep across workspaces");
-  assert.equal((await plugin.request("/delete", { sessionId: "s1" })).status, 200);
+  assert.equal((await plugin.deleteWithPreview("s1")).status, 200);
   response = await plugin.request("/annotations", undefined, "GET");
   assert.ok(!Object.hasOwn(response.data.result.annotations, "s1"));
 });
@@ -691,7 +691,7 @@ test('issue #59: deleting idle or running agents never disposes the factory cont
       scope: { dispose() { scopeCalls++; factoryActive = false; } }
     };
     f.ctx.agents.get = key => key === id ? agent : undefined;
-    const response = await f.mount().request('/delete', { sessionId: id });
+    const response = await f.mount().deleteWithPreview(id);
     assert.equal(response.status, 200);
     assert.equal(factoryActive, true, 'new creation must not inherit an inactive factory context');
     assert.equal(scopeCalls, 0);
@@ -742,7 +742,7 @@ test('issue #59: failed idle completion preserves files and never disposes the h
   const f = await fixture(t);
   const staged = await f.stage();
   f.ctx.agents.get = () => ({ cancel() {}, whenIdle: async () => { throw new Error('driver still active'); }, scope: { dispose() { assert.fail('host-owned scope'); } } });
-  const response = await f.mount().request('/delete', { sessionId: 's1' });
+  const response = await f.mount().deleteWithPreview('s1');
   assert.equal(response.status, 500);
   assert.match(response.data.error, /driver still active/);
   assert.deepEqual(await fs.readFile(staged.path), staged.bytes);
@@ -756,7 +756,7 @@ test('issue #59: exact idle registration is removed through the host registry wi
   const store = new Map([['s1', entry]]);
   let detached = false;
   f.ctx.agents = { get: id => store.get(id)?.agent, store, detachEntered(actual) { assert.equal(actual, entry); detached = true; store.delete(actual.id); } };
-  const response = await f.mount().request('/delete', { sessionId: 's1' });
+  const response = await f.mount().deleteWithPreview('s1');
   assert.equal(response.status, 200);
   assert.equal(detached, true);
 });

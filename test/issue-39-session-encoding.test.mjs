@@ -323,7 +323,7 @@ test("subagent discovery and deletion: handles IM sessions and cascade delete", 
   assert.equal(previewRes.data.result.subagents[0].id, subId);
 
   // 2. Test deletion deletes both parent and subagent files
-  const deleteRes = await mounted.request("/delete", { sessionId: parentId });
+  const deleteRes = await mounted.deleteWithPreview(parentId);
   assert.equal(deleteRes.status, 200);
   assert.equal(deleteRes.data.ok, true);
 
@@ -443,7 +443,7 @@ test("subagent cascade delete: independent collision session is protected and pr
   const mounted = mountPlugin(ctx);
 
   // Delete parent session P
-  const deleteRes = await mounted.request("/delete", { sessionId: parentId });
+  const deleteRes = await mounted.deleteWithPreview(parentId);
   assert.equal(deleteRes.status, 200);
   assert.equal(deleteRes.data.ok, true);
 
@@ -508,7 +508,7 @@ test("destructive operation safety: scan errors abort deletion without removing 
   const mounted = mountPlugin(ctx);
 
   // Deletion must fail safely because scan complete is false
-  const deleteRes = await mounted.request("/delete", { sessionId: parentId });
+  const deleteRes = await mounted.deleteWithPreview(parentId);
   assert.notEqual(deleteRes.status, 200, "Deletion must be rejected when scan is incomplete");
   assert.equal(deleteRes.data.ok, false);
 

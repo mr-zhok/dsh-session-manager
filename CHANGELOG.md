@@ -2,6 +2,121 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.12.1 — 2026-11-30
+
+从上游 v0.7.9–v0.7.12 移植**删除 / 级联删除**相关的全部加固。这是本 fork 与上游差异最大的一块，也是唯一不可逆的操作。
+
+- **feat(delete)**: 删除（单条 + 批量）现在要求**一次性预览凭据**（上游 #66）。
+  - 新增 `deletePreviews`（内存 Map，上限 256 条）+ `issueDeletePreview` / `consumeDeletePreview`。
+  - 凭据用 `randomBytes(32)` 签发，绑定**peer.id + 路由（`/delete` 或 `/batch`）+ 目标 ID 列表 + 2 分钟有效期**，消费即失效。
+  - `/delete-preview` 现在同时支持 GET 与 POST，并返回 `previewToken`。
+  - `/delete` 与 `/batch`（delete 分支）缺凭据一律 **409 `delete-preview-required`**，一个都不删。
+  - 客户端把 token 一路传下去：单删改 `onRemove(sessionId, previewToken)`，批量改 `runBatch({..., previewToken})`；两处 `confirmPreviewState` 都保存 token，拿不到 token 时确认按钮保持禁用（而不是点下去才失败）。
+- **feat(delete)**: 级联范围校验。`deleteSession` 新增 `options.allowed`；预览之后新长出来的子会话不在确认范围内 → 拒绝删除（409 `"子会话范围已变化，请重新预览"`）。这是「用户确认的是 A，就不能删成 A+B」。
+- **fix(delete)**: 去掉级联删除中子会话归档记录的**重复清理**（上游 v0.7.10）。每个子会话走 `deleteSession` 时末尾已统一清过一次，外层再清一遍是重复调用。
+- **feat(delete)**: 删除完成后用 `ctx.parallel("session-manager/session-deleted", { sessionId })` 通知第三方插件，3 秒上限（`awaitWithTimeout`），超时/抛错只记 warning，不影响删除结论。
+- **fix(scan)**: `scanSessionHeaders` 容忍 DSH 留下的**空会话目录**（上游 #71）。此前空目录或只含已释放 `session.lock` 的目录会让扫描 `complete=false`，进而阻断所有删除预览。**保留本 fork 的项目目录白名单**（只认 `--xx--` 与 `_no-cwd`），两者叠加。
+- **compat**: `lib/compat/session-lifecycle.js` 拆出 `awaitWithTimeout`，`awaitSessionStep` 复用它；超时错误仍带 `session-teardown-timeout`。
+- **test**: mock 修正——`test/helpers/plugin-harness.mjs` 的默认 peer 补 `id`（真实 `PeerScope.id` 是必填 `PeerId`，见 `dsh-typert-protocol/src/types.ts`）；新增 `previewToken()` / `deleteWithPreview()` / `batchDeleteWithPreview()` 三个辅助方法，让测试走真实客户端流程。
+- **test**: 新增 4 项级联安全用例——预览后新增子会话被拒且三个会话文件都完好、无凭据删除被拒、凭据一次性且绑路由、跨 peer 凭据被拒。全量 **738 项 / 736 通过 / 0 失败**。
+- **未采纳（重要）**：上游把冷会话删除后的通知改成了 `ctx.emit("api-session/removed", ...)`，**本 fork 不采用**。实测 DSH 的 `api-session-controller/src/index.ts` 已有 `ctx.on('session/disposed', (s) => ctx.emit('api-session/removed', s.id))`——宿主自己做这层转换，再发一次会重复。保留本 fork 原有的 `session/disposed`，且仍在 unlink **之前**发（发送失败即不删文件）。
+
+## 0.12.0 — 2026-11-24
+
+- **feat(ui)**: 去掉会话管理窗口标题栏左侧的**两个图标**——GitHub 仓库入口与 npm 更新入口（`sm-panelHeaderLeft` 整块）。
+  - 原因：本 fork 不再对接上游仓库与上游更新源，头部这两个入口只会把用户带到别人的仓库/版本线上，属于死链。
+  - 连带清理：`sm-panelHeaderGithub` / `sm-panelHeaderWhale` / `sm-panelHeaderLeft` 三条 CSS 及其 focus 归一化选择器、`WhaleIcon` 别名与 `exports.WhaleIcon`、面板里已无用的 `updateState` 订阅（`sm-panelHeaderWhale` 的小红点/转圈同样移除）；`@keyframes sm-spin` 保留（Settings 卡片开关仍在用）。
+  - **更新相关功能一个没删**：设置卡片里的检查更新、更新按钮、安装源选择、自动检查开关、弹窗透明度都还在；面板打开时的自动静默检查（`panelStore.set` → `maybeAutoCheck`）也保留。
+- **test**: `client-panel-filters` 的头部布局用例从"左侧有 GitHub 锚点"改为"头部不得再出现这两个类名"；`client-update-dialog` 的"header 有 Whale 按钮"用例改为"header 不得渲染更新图标"。
+- **docs**: README / README.zh 的「检查更新」条目改为说明入口只在设置卡片。
+- **test**: 全量 **734 项 / 732 通过 / 2 跳过**（`node scripts/run-tests.mjs`）。注意 `npm test` 会被 npm 注入的 `NPM_CONFIG_REGISTRY` 影响，`update-endpoint` 有 3 项与本次改动无关的失败。
+
+## 0.11.0 — 2026-11-23
+
+- **feat(orphan-scan)**: 孤儿自检新增**第四类可清理项 —— 悬空置顶（`dangling-pin`）**。
+  - 判定：在 `workspace.json` 的 `global.pinnedSessionIds` 里、但磁盘上已无该会话。
+  - 背景：2026-11-23 实测发现置顶集残留一条已删会话 ID（`session-66085050-…`），存在很久未被发现——自检原先只查 缓存/归档/注解，**漏了置顶**。
+  - `scanOrphans` 新增 `pinnedSessionIds` 入参；`summary` 新增 `pinned` 总数；`byKind` 新增 `dangling-pin`。
+  - `cleanOrphans` 新增 `pinnedSessionIds` 入参与 `writePinned` 回调；返回值新增 `removed.pinned` 与 `nextPinnedSessionIds`。
+  - 写回走与归档集相同的 `workspaceRegistry.setState` 路径，并同样做**回读校验**（写回未生效即报错，不静默成功）。
+  - UI：`problems` 结果框新增「悬空置顶记录」分组；清理完成视图也会列出该类。
+- **test**: `test/orphan-scan.test.mjs` 新增 8 个置顶用例（检测、可清理标记、写回过滤、缺回调报错、回调抛错、dryRun、与归档独立、去重）。全量 **734 项 / 732 通过 / 2 跳过**。
+- **冒烟**: 真实环境验证 13 项全过——基线扫描干净、注入假置顶能被发现、扫描全程只读（未改 `workspace.json`）、移除后恢复。
+  - 说明：只往传入数组里加假 id，不直接改磁盘文件，避免 `workspaceRegistry` 内存态与磁盘不同步。
+- **compat**: DSH 2026-11-23 安装版。
+
+## 0.10.3 — 2026-11-23
+
+- **fix(auth)**: 修复 DSH 升级后**所有需身份的操作（删除、归档、移动…）全部 403** 的问题。
+  - 症状：`认证检查失败: cannot get property "connection.authentication" without inject`。
+  - 根因：插件旧实现自己调 `connection.admit(req)` 鉴权，而 `HostConnectionService` 内部读的是 `ctx['connection.authentication']`（`dsh-client-connection/src/rpc-host.ts:82`）——这是带点号的**内部服务名**，Cordis 要求调用方 `inject` 里显式声明它。插件只声明了 `"connection"`，DSH 2026-11-23 升级收紧校验后每次请求都抛错。
+  - 修法：**不再自己鉴权**。改用 `dsh-host-webserver` 的路由契约——注册时声明 `auth: "required"`（缺省即 required），宿主完成 Host/Origin/Peer 校验，未通过直接 503/401；通过后 `handler(req, res, peer)` 收到已认证身份（`src/index.ts:123-125, 644, 786-792`）。
+  - 连带：`inject` 删除 `"connection"`；删除整段 `authenticateApiRequest`（约 60 行）。插件不再依赖任何 DSH 内部服务名。
+- **test**: `test/helpers/plugin-harness.mjs` 的 webServer mock 改为复刻官方鉴权语义（记住 `route.auth`，`required` 且无 `peer` 时由宿主拒绝、不调 handler）。`request()` 新增第六参 `{ peer, anonymous }`。
+  - **修 mock 而非放松代码**：fail-closed 是对的安全策略，为迁就测试而放松等于把漏洞留给生产。
+- **test**: `issue-43-api-auth.test.mjs` 整体重写（11 → 10 个用例），从"测 `admit` 各分支"改为验证新契约：路由必须声明 `auth`、匿名进不了 handler、被拒请求无副作用、拒绝先于请求体解析、插件不再 inject `connection`、所有端点同一道 auth。
+- **test**: 全量 **725 项 / 723 通过 / 2 跳过**。
+- **compat**: DSH 2026-11-23 安装版（`app.asar` 208 MB → 214 MB，44.11.5）。
+
+## 0.10.2 — 2026-11-16
+
+- **fix(ui)**: 弹窗只显示"顶部变暗"、看不到对话框。标题栏容器带 `transform` / `overflow`，浏览器会把 `position: fixed` 的后代当作相对该容器的包含块，遮罩被裁在标题栏那一条里。全部弹层改走 `orphanPortal()`，渲染进 `#dsh-session-manager-overlay-root`（`document.body` 下、`position:fixed; inset:0`），并各自补 `pointerEvents: "auto"`（该 root 本身是 `pointer-events: none`，否则看得见点不着）。
+- **fix(ui)**: 清理失败却显示"清理完成"。`cleanOrphans` 本来就把失败记进 `failures` 并把计数归零，但 UI 未展示，用户以为全清了、实际有残留。现在结果框会显示「有 N 项未能清理」并逐条列出原因。
+- **fix(archive)**: `writeArchived` 写完后增加**回读校验**——归档集没真正落地就抛错，不再静默成功。触发场景是 `workspaceRegistry` 内存态与磁盘不同步（如绕过服务直接改 `workspace.json`），此时 `setState` 是空操作。
+- **test**: 全量 **726 项 / 724 通过 / 2 跳过**。
+- **已验证**: owner 在真实环境点按钮完成"扫描 3 条孤儿缓存 → 清理（不备份）"，缓存全部消失、磁盘会话数与缓存数回到 28=28、归档集/置顶集/真实注解均未受影响。
+- **compat**: DSH Desktop 0.2.2-rc.3。
+
+## 0.10.0 — 2026-11-16
+
+- **feat(ui)**: 孤儿数据自检有了 UI 入口（此前 0.9.0 只有 HTTP 端点，无界面）。
+  - 标题栏 `conversation.session.header.actions` 插槽新增放大镜按钮，位置在**归档图标左侧**；尺寸与其它按钮一致（28×28 / 14×14 / 1.9 描边），悬停提示「孤儿会话自检」。
+  - 点击先弹**确认框**：说明检查哪三类数据，并强调"扫描只读、不修改任何文件"。
+  - 结果框承载四种形态：`healthy` / `problems` / `onlyMissing` / `incomplete`，外加清理完成态。`problems` 下按类型分组，孤儿缓存列出标题、体积、日期（超 5 条折叠），悬空归档/标记列出 ID。
+- **feat(clean)**: 清理支持两条路径，由新字段 `backup` 区分。
+  - `backup: true` —— **清理并备份**（主路径，蓝色实心按钮），备份到 `$DSH_HOME/dsh-session-manager/orphan-backups/<stamp>/`。
+  - `backup: false` —— **清理会话**（红色描边按钮），不创建任何备份。这是危险动作：孤儿缓存里的 `turnOutline` 可能是该对话的最后一份副本，故 UI 上强制**二次确认**，确认框明确写清"删除后无法恢复，也没有回滚途径"。
+  - 缺省不传 `backup` 时沿用旧行为（给了 `backupRoot` 就备份），保证既有调用方不回归。
+  - `cleanOrphans` 返回值新增 `backedUp`；不备份时 `backup: null`，供 UI 准确提示"数据已永久删除"。
+- **fix(scan)**: `listDiskSessions` 遇到 `sessions` 根目录不可读（`EACCES` / `ENOTDIR` 等）时不再抛异常，改为收集为 error 并让 `complete: false`，由上层按既有契约拒绝清理——避免"扫描抛错导致整条删除链路中断"。
+- **fix(ui)**: 全部改用 DSH 已声明的主题 token。此前误用了 6 个不存在的名字（如 `--dsw-alias-state-warning`，DSH 实际是 `warn` 而非 `warning`）；`var()` 对不存在的 token 会静默回退到硬编码字面量，导致主题切换失效。由 `test/client-theme-tokens.test.mjs` 的白名单守住。
+- **test**: 新增 5 个 `backup` 语义用例；全量 **726 项 / 724 通过 / 2 跳过**。
+- **冒烟**: 真实环境造会话 → 删除 → 自检 → 清理全链路 **27 项通过**；不备份路径 **10 项通过**。
+- **compat**: DSH Desktop 0.2.2-rc.3。
+
+## 0.9.0 — 2026-11-16
+
+- **feat(orphan-scan)**: 新增孤儿数据自检与清理（`lib/compat/orphan-scan.js` + 两个 HTTP 端点）。
+  - `GET /orphan-scan` —— **只读**扫描，绝不写盘，返回四类问题清单：孤儿缓存行、缺失缓存行、悬空归档 ID、悬空注解。
+  - `POST /orphan-clean` —— **显式**清理，必须传 `confirm: true`；支持 `dryRun: true` 预览；清理前强制备份到 `$DSH_HOME/dsh-session-manager/orphan-backups/<时间戳>/`。
+  - 安全边界：扫描零副作用；扫描不完整（读目录出错）时拒绝清理；备份失败则中止且不删任何数据；只删"确认无对应会话"的条目，有会话的一律不动；`missing-cache` 类别只报告不删除（内核下次打开会自动补建）。
+  - 路径逃逸防护复用 `projection-cache-delete.js` 的 `assertProjectionCachePath`。
+  - 磁盘会话枚举沿用 0.8.0 的**项目目录白名单**（`--<编码 cwd>--` 与 `_no-cwd`），因此 `sessions/.dsh` 等杂项目录不会被误判成会话。
+  - 背景：0.7.4 删会话不清投影缓存，实测堆积了 33 个含完整问答正文的孤儿行；0.8.0 修了"删除时清理"，但插件崩溃 / 手动改磁盘 / 版本回退 / 绕过插件删会话仍会攒残留，故补一个程序化的自检入口。
+- **test**: 新增 `test/orphan-scan.test.mjs`（12 个用例），覆盖四类检测、只读性、confirm 强制、dryRun、备份失败中止、存活数据不受影响。全量 **721 项 / 719 通过 / 2 跳过**。
+- **compat**: DSH Desktop 0.2.2-rc.3。
+
+## 0.8.0 — 2026-11-16（我方维护起点）
+
+从本版本起，本仓库以自建包为准独立维护（fork 自 `hkkz9522/dsh-session-manager`，本仓库 `mr-zhok/dsh-session-manager`）。
+
+- **fix(client)**: 修复包名改造后**整个客户端 UI 消失**的问题（标题栏的删除/归档等操作、侧栏底部的「会话与工作区」入口全部不见，且无任何报错）。
+  - 根因：`lib/client.js` 的 `window.__ModuleLoader__.load({ id })` 仍是旧值 `dsh-session-manager`，而 `package.json` 的 `name` 已改为 `@zhang/dsh-session-manager`。DSH 的客户端模块系统（`dsh-client-modules` 的 `stripClientSuffix`）把 graph row 归一化到裸包名后再与注册 id 匹配，两者对不上时模块被**静默丢弃**——宿主半边照常运行，所以日志无异常。
+  - 修复：`load({ id })` 同步为 `@zhang/dsh-session-manager`。
+  - 防回归：新增 `test/package-name-consistency.test.mjs`，钉死四处包名必须一致（`package.json` name、`lib/index.js` 的 `export const name`、`cordis.patch.yml` 的 name、`lib/client.js` 的 load id），并校验 `exports['./client']` 与 `dsh.client` 声明存在。
+- **feat(package)**: 包名由 `dsh-session-manager` 改为 `@zhang/dsh-session-manager`，以自建 tgz 分发（`zhang-dsh-session-manager-0.8.0.tgz`）。
+  - `lib/index.js` 的 `export const name` 与 `cordis.patch.yml` 的 `name` 同步更新。
+  - **运行时标识保持不变**：数据目录仍是 `$DSH_HOME\dsh-session-manager\`，slot key、CSS 前缀、localStorage key、BroadcastChannel、更新状态文件 `.dsh-session-manager-update.json` 均未改动，因此升级不会丢收藏/标签/备注，也不会打断已有客户端状态。
+  - `verifyInstalledPackage` 同时兼容新旧安装目录（`node_modules/@zhang/dsh-session-manager` 与旧 `node_modules/dsh-session-manager`）。
+  - `detectPluginSource` 通过新增的 `PACKAGE_NAMES` 同时识别新旧包名，从 npm 旧版迁移过来的安装仍能被正确归类。
+- **fix(scan)**: 修复删除会话被"扫描子智能体会话失败 (元数据不完整)"阻断的问题。
+  - 根因：`scanSessionHeaders` 把 `sessions\` 下**任意**子目录都当项目目录扫描。`$DSH_HOME\sessions\.dsh\`（记忆系统写入的目录）里没有会话工件，被记为"无法完整读取会话目录"，使 `complete=false`，随后 `findDescendantSubagents` 抛错，删除流程与其后的启动对账全部中止。
+  - 修复：改为**项目目录白名单**——只扫 `--<编码后的 cwd>--` 与 `_no-cwd`，其余目录一律跳过。选白名单而非黑名单，将来 `sessions\` 下再出现别的杂项目录也无需再打补丁。
+  - 该补丁此前存在于本机安装的 0.7.4 npm 包（注释 `[local patch 2026-10-21]`），但从未进入上游 git 历史；本次随整体升级到 0.7.8 时丢失，现重新落回源码。
+- **chore(version)**: 同步 `lib/client.js` 的 `CURRENT_VERSION`、`lib/index.js` 的 build marker 与 `pluginVersion()` 兜底值为 `0.8.0`；测试改为从 `package.json` 动态读取版本，避免每次升版本都要改断言。
+- **test**: 709 项，707 通过 / 2 跳过。
+- **compat**: DSH Desktop 0.2.2-rc.3。
+
 ## 0.7.8 — 2026-11-14
 
 - Fix deletion invalidating the host's Agent context: cancel work and await the public idle interface instead of disposing the host-owned scope. Preserve writer retirement and deletion safety checks (#59).
