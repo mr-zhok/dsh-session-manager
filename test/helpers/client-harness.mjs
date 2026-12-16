@@ -28,7 +28,7 @@ const clipboardStub = { writes: [], writeText(text) { this.writes.push(text); re
 /** Real, unmodified client bundle and registered slots, with a small hook host
  * to keep CI dependency-free. Tests exercise rendered controls, shared-store
  * subscriptions, async responses and the actual annotation editor. */
-export function mountClient({ sessions = [], current = "", archivedIds = [], workspaces = [], language = "zh", sessionCreatedAt = {}, fetchWorkspaces, sessionAnnotations = {}, fetchAnnotations, saveAnnotations, fetchUpdateCheck, fetchUpdateInstall, fetchUpdateStatus, fetchNpmLatest, fetchPresetScan, fetchDeletePreview, confirm = () => true, wide = true, initialStorage = {}, innerWidth = 1200, innerHeight = 768, querySelector: customQuerySelector } = {}) {
+export function mountClient({ sessions = [], current = "", archivedIds = [], workspaces = [], language = "zh", sessionCreatedAt = {}, fetchWorkspaces, sessionAnnotations = {}, fetchAnnotations, saveAnnotations, fetchUpdateCheck, fetchUpdateInstall, fetchUpdateStatus, fetchNpmLatest, fetchPresetScan, fetchDeletePreview, fetchWorkspaceArchive, confirm = () => true, wide = true, initialStorage = {}, innerWidth = 1200, innerHeight = 768, querySelector: customQuerySelector } = {}) {
   // Fresh clipboard stub per mount so each test sees only its own writes.
   clipboardStub.writes.length = 0;
   let list = { ids: sessions.map(s => s.id), byId: Object.fromEntries(sessions.map(s => [s.id, s])), current };
@@ -353,10 +353,10 @@ export function mountClient({ sessions = [], current = "", archivedIds = [], wor
         data = { ok: true, result: { sessionId: body.sessionId, newPreset: body.toPreset, migrated: true } };
       } else if (url === "/session-manager/api/workspace-archive") {
         const body = options?.body ? JSON.parse(options.body) : {};
-        data = { ok: true, result: body };
+        data = fetchWorkspaceArchive ? await fetchWorkspaceArchive(body, url) : { ok: true, result: body };
       } else if (url === "/session-manager/api/workspace-unarchive") {
         const body = options?.body ? JSON.parse(options.body) : {};
-        data = { ok: true, result: { unarchived: true, workspaceId: body.workspaceId } };
+        data = fetchWorkspaceArchive ? await fetchWorkspaceArchive(body, url) : { ok: true, result: { unarchived: true, workspaceId: body.workspaceId } };
       } else if (url === "/session-manager/api/workspace-archives") {
         data = { ok: true, result: { archives: {} } };
       } else if (url === "/session-manager/api/batch") {

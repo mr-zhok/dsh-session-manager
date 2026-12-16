@@ -1334,3 +1334,92 @@ test("workspace management: empty workspace (0 sessions) shows '—' and sorts t
 
   app.dispose();
 });
+
+test("workspace archive: archived workspace sessions are removed from the sidebar sessions snapshot (no ungrouped stray)", async () => {
+  const app = await mountClient({
+    sessions: [
+      { id: "s1", displayTitle: "Session 1", updatedAt: 1000 },
+      { id: "s2", displayTitle: "Session 2", updatedAt: 2000 }
+    ],
+    workspaces: [
+      { id: "ws1", name: "Visible WS", path: "D:/work/ws1", updatedAt: 500, sessionIds: ["s1"] },
+      { id: "ws2", name: "To Archive WS", path: "D:/work/ws2", updatedAt: 800, sessionIds: ["s2"] }
+    ]
+  });
+  await app.flush();
+
+  const sessionModel = app.ctx.sessions.list;
+  assert.ok(sessionModel.__dshSmSessionModel, "sessions.list must be wrapped for the sidebar view");
+
+  // Before archive: both sessions visible in the sidebar snapshot.
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s1", "s2"]);
+
+  // Archive ws2: hide workspace + hide its sessions from the sidebar snapshot.
+  const store = app.exports.workspaceArchiveStore;
+  store.saveArchiveRecord("ws2", {
+    workspaceId: "ws2",
+    archived: true,
+    archivedAt: Date.now(),
+    sessionIds: ["s2"],
+    pending: []
+  });
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s1"], "archived workspace session s2 must not remain in sidebar list (would show as ungrouped)");
+
+  // Stable reference for React useSyncExternalStore.
+  assert.strictEqual(sessionModel.getSnapshot(), sessionModel.getSnapshot());
+
+  // Original snapshot is preserved for this plugin's own panel (shows the badge).
+  assert.deepEqual(store.rawSessionsSnapshot().ids, ["s1", "s2"]);
+  assert.equal(app.rowIds().includes("s2"), true, "panel keeps showing archived workspace sessions");
+
+  // Restore ws2: sessions come back.
+  store.removeArchiveRecord("ws2");
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s1", "s2"]);
+
+  app.dispose();
+});
+
+test("workspace archive: syncFromHost removes records that disappeared on the host", async () => {
+  const app = await mountClient({
+    sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
+    workspaces: [{ id: "ws1", name: "WS", path: "D:/work/ws1", updatedAt: 500, sessionIds: ["s1"] }]
+  });
+  await app.flush();
+  const store = app.exports.workspaceArchiveStore;
+
+  store.saveArchiveRecord("ws1", { workspaceId: "ws1", archived: true, archivedAt: 1, sessionIds: ["s1"], pending: [] });
+  const before = app.ctx.workspaces.list.getSnapshot();
+  assert.equal(before.items.some(w => (w.workspaceId || w.id) === "ws1"), false, "workspace hidden while archived");
+
+  // Another window unarchived it: the host no longer has the record.
+  store.syncFromHost({});
+  assert.equal(store.getRecord("ws1"), null, "stale local record must be dropped when the host no longer has it");
+  const after = app.ctx.workspaces.list.getSnapshot();
+  assert.equal(after.items.some(w => (w.workspaceId || w.id) === "ws1"), true, "workspace reappears after stale record is dropped");
+  assert.ok(!after.archivedSessionIds.includes("s1"), "session must no longer be force-archived");
+
+  app.dispose();
+});
+
+test("workspace archive: host persist failure rolls back archived sessions and local record", async () => {
+  const app = await mountClient({
+    sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
+    workspaces: [{ id: "ws1", name: "WS", path: "D:/work/ws1", updatedAt: 500, sessionIds: ["s1"] }],
+    fetchWorkspaceArchive: async (body, url) => {
+      if (String(url).endsWith("/workspace-archive")) return { ok: false, error: "host persist failed" };
+      return { ok: true, result: { unarchived: true, workspaceId: body.workspaceId } };
+    }
+  });
+  await app.flush();
+  const store = app.exports.workspaceArchiveStore;
+  const calls = [];
+  app.ctx.uiWorkspace.archiveSession = async (id) => { calls.push(["archive", id]); };
+  app.ctx.uiWorkspace.unarchiveSession = async (id) => { calls.push(["unarchive", id]); };
+
+  const result = await app.exports.executeArchiveWorkspace("ws1", { allWorkspaces: [{ id: "ws1", title: "WS", path: "D:/work/ws1", sessionIds: ["s1"] }], t: app.t });
+  assert.equal(result, false, "persist failure must report failure");
+  assert.deepEqual(calls, [["archive", "s1"], ["unarchive", "s1"]], "archived session must be rolled back");
+  assert.equal(store.getRecord("ws1"), null, "local archive record must be rolled back");
+
+  app.dispose();
+});

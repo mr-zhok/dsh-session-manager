@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.12.2 — 2026-12-16
+
+修复工作区归档相关缺陷（上游 v0.8.1 未修其中「未分组」根因，本 fork 自行修）：
+
+- **fix(workspace)**: 归档工作区后其会话落入「未分组」的问题。根因：插件为隐藏工作区把归档工作区从 `workspaces` 快照的 `items` 移除，而 DSH 侧边栏的分组只认 `workspaces.sessionIds`（`tree.ts:groupByWorkspace` / `WorkspaceBrowser.tsx:ungroupedMemberIds`）；侧边栏切到「显示已归档 / 仅已归档」时这些会话成为 stray → 显示为「未分组」。修法：同时包装 `sessions.list`（`installSessionsModel`），把归档工作区的会话从侧边栏会话快照的 `ids` 中过滤掉；插件自己的面板仍读原始快照（保留「工作区已归档」徽章与管理能力）。
+- **fix(workspace)**: `syncFromHost` 改为完整同步——删除 host 已不存在的记录，并对 `sessionIds` / `pending` 做内容比较（此前只比长度）；busy 中的工作区跳过同步避免并发覆盖。
+- **fix(workspace)**: `executeUnarchiveWorkspace`：当 `raw.archivedSessionIds` 缺失（`installWorkspaceModel` 未包装模型时 `rawSnapshot()` 无该字段）不再把所有会话当成已归档跳过——只有确认不在归档集合中才跳过。
+- **fix(workspace)**: host 持久化结果校验——`/workspace-archive` 或 `/workspace-unarchive` 返回 `ok !== true` 时不再静默成功：归档失败回滚本次已归档会话并移除本地记录；取消归档失败恢复本地记录并提示。
+- **test**: 新增 3 项回归用例——归档工作区的会话从侧边栏会话快照消失且插件面板保留、`syncFromHost` 删除 host 已移除记录、host 持久化失败回滚。
+
 ## 0.12.1 — 2026-11-30
 
 从上游 v0.7.9–v0.7.12 移植**删除 / 级联删除**相关的全部加固。这是本 fork 与上游差异最大的一块，也是唯一不可逆的操作。

@@ -1,6 +1,6 @@
 {
   "name": "@zhang/dsh-session-manager",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "private": true,
   "description": "DSH 会话与工作区管理：工作区归档与显示；会话跨工作区移动、预设迁移、删除，以及收藏、待回看、优先级、标签、备注；全部支持批量操作。",
   "license": "MIT",
