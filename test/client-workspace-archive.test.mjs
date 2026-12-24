@@ -1423,3 +1423,40 @@ test("workspace archive: host persist failure rolls back archived sessions and l
 
   app.dispose();
 });
+
+test("session archive: archiving a single session removes it from the sidebar sessions snapshot", async () => {
+  const app = await mountClient({
+    sessions: [
+      { id: "s1", displayTitle: "Session 1", updatedAt: 1000 },
+      { id: "s2", displayTitle: "Session 2", updatedAt: 2000 }
+    ],
+    workspaces: [
+      { id: "ws1", name: "Alpha", path: "D:/work/alpha", updatedAt: 500, sessionIds: ["s1", "s2"] }
+    ]
+  });
+  await app.flush();
+
+  const sessionModel = app.ctx.sessions.list;
+  assert.ok(sessionModel.__dshSmSessionModel, "sessions.list must be wrapped");
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s1", "s2"], "both sessions visible before archive");
+
+  // Simulate DSH's native archive command updating the workspace snapshot.
+  const wsSnapshot = app.ctx.workspaces.list.getSnapshot();
+  wsSnapshot.archivedSessionIds.push("s1");
+
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s2"], "archived session s1 must disappear from the sidebar list");
+  assert.equal(Object.hasOwn(sessionModel.getSnapshot().byId, "s1"), false,
+    "archived session must also leave byId — sidebar groups resolve workspace.sessionIds through byId");
+
+  // The plugin's own panel must still see s1 (with its archived badge).
+  assert.equal(app.rowIds().includes("s1"), true, "panel keeps showing individually archived sessions");
+  assert.ok(app.exports.workspaceArchiveStore.rawSessionsSnapshot().byId.s1, "raw snapshot keeps byId for the panel");
+
+  // Unarchiving brings it back.
+  const idx = wsSnapshot.archivedSessionIds.indexOf("s1");
+  wsSnapshot.archivedSessionIds.splice(idx, 1);
+  assert.deepEqual(sessionModel.getSnapshot().ids, ["s1", "s2"], "unarchived session returns to the sidebar list");
+  assert.ok(sessionModel.getSnapshot().byId.s1, "unarchived session returns to byId");
+
+  app.dispose();
+});

@@ -2,26 +2,24 @@
 
 English | [中文](README.zh.md)
 
-[![npm version](https://img.shields.io/npm/v/dsh-session-manager)](https://www.npmjs.com/package/dsh-session-manager)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-upstream-1082ff)](https://github.com/deepseek-ai/deepseek-harness)
-[![GitHub](https://img.shields.io/badge/GitHub-repository-blue)](https://github.com/hkkz9522/dsh-session-manager)
-[![CI](https://github.com/hkkz9522/dsh-session-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/hkkz9522/dsh-session-manager/actions/workflows/ci.yml)
-[![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
+![version](https://img.shields.io/badge/version-0.12.6-blue) ![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-0.4.0--alpha.1-1082ff)
+
+> **This repository is a privately maintained fork of `hkkz9522/dsh-session-manager`** (`github.com/mr-zhok/dsh-session-manager`, independently evolved since 0.8.0). The package is `@zhang/dsh-session-manager`, distributed as the self-built `zhang-dsh-session-manager-0.12.6.tgz`; it is **not published to npm and does not follow the upstream update feed**. The npm / third-party-market commands in Section 3 refer to the upstream official package `dsh-session-manager`, not to this fork; see 3.4 for fork installation.
 
 ## 0 Overview
 
 DeepSeek Harness session and workspace manager —— Workspaces: archive and visibility. Sessions: move, migrate presets, delete, favorite, review later, prioritize, tag, and annotate. Batch operations.
 
-The Web UI and Desktop app share the same plugin Host/client functionality; environment-specific installation notes are documented below.
+The Web UI and Desktop app share the same plugin Host/client functionality; environment-specific installation notes are documented below. This fork carries independent hardening for deletion cascades, projection-cache cleanup and archive visibility (see 1.1, 1.5 and `CHANGELOG.md`).
 
 ## 1 Features
 
 ### 1.1 Session lifecycle management
 
-- **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions.
-- Deletion cancels Agent work and waits for idle completion and pending session writes, while the host owns Agent scope teardown. A failure or timeout stops further deletion and reports any partial completion.
+- **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions. Deletion first requires a preview that returns a one-time `previewToken` (`randomBytes(32)`, bound to the peer, route and target session ID list, valid for 2 minutes, invalidated on use). Delete/batch-delete requests without a token return 409 and delete nothing. If new descendants appear after the preview, deletion is refused because the confirmed scope changed.
+- Deletion cancels Agent work and waits for idle completion and pending session writes, while the host owns Agent scope teardown. A failure or timeout stops further deletion and reports any partial completion. After deletion the plugin emits `session-manager/session-deleted` to third-party plugins (3-second cap; failures are warnings only).
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
-- **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
+- **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings. Since 0.12.6 an archived session is genuinely hidden from the DSH sidebar instead of staying there greyed out.
 - **Move to workspace** keeps history, title, archive state and derived-session relationships intact, rewrites the session's `cwd` to the target workspace, synchronizes the runtime `workingDirectory` projection for active agents, and updates the live writer's header in place so any pending tool calls keep landing on the new path. When the session's `cwd` already equals the target workspace path but its membership was never recorded, only the missing membership is repaired: no `cwd` rewrite, no artifact rewrite or move, and no session restart.
 - **Migrate Agent preset** rewrites the latest `agent-preset/selected` event (or the session header if no such event exists) so a session whose preset was renamed or removed can resume. Message history is never altered.
 - The preset dialog opens with its choices ready. The action button indicates preparation; click it again to cancel. Preparation failures appear in the panel and can be retried.
@@ -66,6 +64,7 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
   - **Turn OFF (Archive)**: Pre-checks session activity (rejects safely if any session is running), cascades archiving to all unarchived member sessions, hides workspace from DSH native sidebar, and automatically rolls back if partial failure occurs.
   - **Turn ON (Restore)**: Removes archive mark, restores workspace in native sidebar, unarchives member sessions previously archived by the workspace operation while keeping individually archived sessions intact. Creating an identical-path workspace restores visibility automatically.
 - **Native sidebar hiding without ungrouped spill**: Employs derived snapshot interception with session ID unioning into `archivedSessionIds` so hidden workspace sessions never spill into "Ungrouped", supporting dark/light themes and persistent recovery across DSH restarts.
+- **Archived sessions hidden from the sidebar (0.12.4–0.12.6, adapted to DSH 0.4)**: the derived `sessions.list` view removes archived sessions from both `ids` and `byId`, because DSH sidebar groups resolve `workspace.sessionIds` through `list.byId` rather than reading only `ids`; archiving/unarchiving recomputes immediately on DSH workspace notifications. The plugin's own management panel keeps reading the unfiltered raw snapshot, so its "Archived" filter still lists these sessions for inspection and unarchiving while the sidebar hides them.
 
 ## 2 UI entry points
 
@@ -87,55 +86,47 @@ Navigate to DSH Settings -> Plugins -> Session Manager to inspect versions, swit
 
 ## 3 Installation
 
-### 3.1 Install from Plugins
+### 3.1 Install from Plugins (upstream `dsh-session-manager`, not this fork)
 
-In DSH, open **Plugins**, add a plugin, search for `dsh-session-manager`, and install it. This method is supported by both the official Web UI and Desktop app.
+In DSH, open **Plugins**, search for `dsh-session-manager` (the upstream npm package) and install it. This method works in the official Web UI and Desktop app. This fork uses a different package name and distribution channel (`@zhang/dsh-session-manager`, self-built tgz), so this method does **not** install the fork; see 3.4.
 
-### 3.2 Install from Third-Party Plugin Markets
+### 3.2 Upstream Third-Party Plugin Markets
 
-This plugin is listed in [dsh-market](https://github.com/dsh-market/dsh-market) and [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin).
+The upstream project is listed in [dsh-market](https://github.com/dsh-market/dsh-market) and [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin). Those listings and install commands refer to the upstream official package, not this fork.
 
-### 3.3 Install to the Web profile via CLI
-
-Install from npm:
+### 3.3 Install the Upstream Package into the Web Profile via CLI
 
 ```powershell
+# upstream npm package
 dsh plugin --profile web add npm:dsh-session-manager
-```
-
-Install from GitHub:
-
-```powershell
+# upstream GitHub repository
 dsh plugin --profile web add github:hkkz9522/dsh-session-manager
 ```
 
-Restart DSH Web after installation. If the browser still loads an older client bundle, use `Ctrl+Shift+R` to force-refresh the page.
+Restart DSH Web after installation. If the page still loads an older client bundle, use `Ctrl+Shift+R`. The `desktop` profile is managed by the Desktop app and is not modified with the regular `dsh` CLI.
 
-> The `desktop` profile is managed by the official Desktop app and is not intended to be modified with the regular `dsh` CLI. Desktop users should install the plugin through **Plugins** in the app.
+### 3.4 This Fork: Build, Install and Local Development
 
-### 3.4 Local Development / Testing
-
-#### Web profile
-
-Install the local repository via CLI:
+This fork ships `@zhang/dsh-session-manager` as `zhang-dsh-session-manager-<version>.tgz` (currently 0.12.6), is not published to npm, and is installed from a local tgz:
 
 ```powershell
-dsh plugin --profile web add <path-to-this-repository>
+# 1) Pack from the plugin source directory (Node / pnpm from DSH's bundled runtime, Node 24)
+$node = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\dsh-home\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
+$pnpm = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\dsh-home\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+$dist = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\plugins\dist'
+& $node $pnpm pack --pack-destination $dist
 ```
 
-The local repository is linked to the current profile as a plugin checkout, making it suitable for modifying the source code directly and testing changes.
+2) In DSH's plugin manager, first `remove_bundle` `@zhang/dsh-session-manager`, then `install_bundle` `file:D:/01_DevelopmentTool/16_DeepSeekHarness-Data_01/plugins/dist/zhang-dsh-session-manager-0.12.6.tgz`; both operations must report `application: applied`. **Do not install with `link:`** (removal can empty the source directory).
 
-#### Desktop app
+3) Effect: changes to `lib/index.js` (Host) need a DSH restart; changes to `lib/client.js` (Client) need only a page reload; `cordis.patch.yml` needs a restart. After install, confirm the version in `profiles\desktop\node_modules\@zhang\dsh-session-manager\package.json`.
 
-Open **Plugins** in the official Desktop app and use the absolute path to the local repository as the installation source.
-
-For client-side code, changes can be reloaded automatically after saving when HMR is working normally. If a change does not take effect immediately, reload the current interface or restart the corresponding DSH Web / Desktop client.
-
-After changing plugin dependencies, `package.json`, bundle configuration, or other installation- or loading-related settings, reinstalling the plugin or restarting the corresponding client is recommended.
+For this fork the tgz workflow above is the supported release loop; it does not rely on HMR or linked checkouts.
 
 ## 4 Safety and behavior
 
 - **Deletion is permanent**, so the UI always asks for confirmation. The API checks the session ID, directory boundary and artifact header before deletion; traversal, symlinks and junctions are refused.
+- **Delete preview token (0.12.1)**: `/delete-preview` (GET/POST) returns a one-time `previewToken` required by `/delete` and batch delete; a missing token returns 409 `delete-preview-required`. Tokens are bound to the peer, route, target ID list and a 2-minute lifetime, and are invalidated on use. Subagent sessions created after the preview fall outside the allowed scope and cause a 409 refusal, so confirming A can never delete A+B.
 - Move and preset migration keep the live session / agent alive; only deletion cancels and disposes the session. Move updates the stored `cwd` and the existing live writer's header.
 - The management list hides subagent sessions and the move API rejects them. Blank sessions without a persisted artifact cannot be moved.
 - Cold rewrites preserve the artifact's stored format (V1 / V2 / V3 / V4 are all readable; the plugin never forces an upgrade). Moves and rewrites refuse corrupt / truncated Zstd logs or JSONL logs with incomplete final lines instead of publishing partial history.
@@ -143,7 +134,7 @@ After changing plugin dependencies, `package.json`, bundle configuration, or oth
 - **Workspace archiving rollback protection**: archiving is refused if active sessions are present, and batch session archiving automatically rolls back on partial failures to preserve state consistency.
 - On startup, sessions whose `cwd` names a registered workspace but whose membership record is missing are re-registered through the official DSH API (idempotent). Incomplete scans skip pruning only: existing membership is never dropped, and live sessions or memberships added during the scan are always preserved.
 - Plugin mutations are serialized per session and request bodies are limited to 64 KiB. This queue supplements, rather than replaces, DSH's own persistence coordination.
-- **Centralized API authentication**: All `/session-manager/api/*` routes are protected by DSH official `connection.admit()` and `requestRejection()` gates, strictly enforcing Owner-only privileges (`peer.principal.kind === "owner"`) and failing closed (HTTP 503) if connection services are absent, ensuring that exposed network tunnels or local proxies cannot bypass access control.
+- **Authentication delegated to DSH (since 0.10.3)**: All `/session-manager/api/*` routes register with `auth: "required"`; DSH `webServer` authenticates the request and passes the authenticated `peer` as the handler's third argument. The plugin no longer calls `connection.admit()`. A missing `peer` or unavailable host service fails closed (HTTP 503). The old implementation depended on the dotted internal service `connection.authentication`, which DSH began rejecting after the 2026-11-23 upgrade tightened injection validation, so this fork removed it.
 
 ## 5 Compatibility
 
@@ -151,6 +142,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **0.4.0-alpha.1** (this fork, installed 2026-12-23) | fork `0.12.6` (adapted since 0.12.2) | Desktop |
 | **v0.2.2-rc.3** | `0.7.8`, `0.7.7` | Desktop |
 | **v0.2.2-rc.1** | `0.7.6` | Desktop |
 | **v0.2.1-rc.2** | `0.7.5`, `0.7.4`, `0.7.3`, `0.7.2` | Desktop |
@@ -170,17 +162,10 @@ This is a Cordis plugin and declares `cordis: ">=4.0.0-rc <5"` as its peer depen
 
 ## 6 Development
 
-- `lib/index.js` is the host-side ESM plugin; `lib/client.js` is the client UI bundle. No build step is required.
-- Before submitting changes, run:
-
-```powershell
-npm run check
-npm test
-npm run check:package
-git diff --check
-```
-
-Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs these checks on Windows / Linux with Node 22.15.0 / 24.
+- `lib/index.js` is the host-side ESM plugin (hand-written JS); `lib/client.js` is the client UI bundle. No build step is required.
+- Fork baseline (2026-12-24, 0.12.6): run `node scripts/run-tests.mjs` with DSH's bundled Node → **742 tests / 740 pass / 0 fail / 2 skip** (about 3.6 s). In this environment run the script directly with Node; `npm test` injects `NPM_CONFIG_REGISTRY=registry.npmmirror.com`, which makes 3 host tests related to the npm registry fail spuriously.
+- Before submitting, run `node --check lib/index.js`, `node --check lib/client.js`, `node scripts/run-tests.mjs` and `git diff --check`.
+- Tests use isolated temporary directories and the real plugin entry point, never real sessions. Upstream CI runs these checks on Windows / Linux with Node 22.15.0 / 24.
 
 Optional integration check: run `node scripts/smoke-test.mjs` against a running DSH Web-profile test instance. It contacts a real service and is not part of the default unit test suite.
 

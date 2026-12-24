@@ -2,26 +2,24 @@
 
 [English](README.md) | 中文
 
-[![npm version](https://img.shields.io/npm/v/dsh-session-manager)](https://www.npmjs.com/package/dsh-session-manager)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-宿主-1082ff)](https://github.com/deepseek-ai/deepseek-harness)
-[![GitHub](https://img.shields.io/badge/GitHub-仓库-blue)](https://github.com/hkkz9522/dsh-session-manager)
-[![CI](https://github.com/hkkz9522/dsh-session-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/hkkz9522/dsh-session-manager/actions/workflows/ci.yml)
-[![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
+![version](https://img.shields.io/badge/version-0.12.6-blue) ![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-0.4.0--alpha.1-1082ff)
+
+> **本仓库是 fork 自 `hkkz9522/dsh-session-manager` 的个人维护分支**（`github.com/mr-zhok/dsh-session-manager`，自 0.8.0 起独立演进）。包名为 `@zhang/dsh-session-manager`，以自建 `zhang-dsh-session-manager-0.12.6.tgz` 分发，**不发布到 npm，也不跟随上游更新源**。下文第 3 节中 npm / 第三方市场命令指上游官方包 `dsh-session-manager`，本 fork 的安装见 3.4。
 
 ## 0 简介
 
 DSH 会话与工作区管理——工作区：归档与显示。会话：跨工作区移动、预设迁移、删除；收藏、待回看、优先级、标签、备注。批量操作。
 
-Web UI 与 Desktop 共用本插件的 Host 与客户端功能，具体安装方式见下文。
+Web UI 与 Desktop 共用本插件的 Host 与客户端功能，具体安装方式见下文。本 fork 在删除级联、投影缓存清理、归档显示等方面有独立加固（见 1.1、1.5 与 `CHANGELOG.md`）。
 
 ## 1 功能
 
 ### 1.1 会话生命周期管理
 
-- **删除**：不可逆操作，UI 始终要求二次确认。删除主会话时会级联清理其后代子智能体会话。
-- 删除前取消 Agent 工作，等待其空闲与会话写入收尾；Agent scope 的回收由宿主负责。失败或超时会停止后续删除，并明确报告已完成的部分。
+- **删除**：不可逆操作，UI 始终要求二次确认。删除主会话时会级联清理其后代子智能体会话。删除前必须先调用预览取得一次性 `previewToken`（`randomBytes(32)`，绑定 peer、路由、目标会话 ID 列表，2 分钟有效，消费即失效）；缺凭据的删除/批量删除返回 409 且一个都不删；预览之后新增的子会话不在确认范围内时拒绝删除。
+- 删除前取消 Agent 工作，等待其空闲与会话写入收尾；Agent scope 的回收由宿主负责。失败或超时会停止后续删除，并明确报告已完成的部分。删除完成后以 `session-manager/session-deleted` 通知第三方插件（3 秒上限，失败仅记 warning）。
 - **投影缓存清理**：删除会话时同时清理其 checkpoint 与旧版聚合缓存条目，覆盖批量删除和级联子智能体删除，并阻止已删生命周期的延迟写回。清理失败会返回警告，不会撤销已完成的会话删除。DSH 根目录可使用 Junction 或符号链接，缓存内部路径的链接仍受限制。
-- **归档 / 移出归档**：把会话移出或移回主列表，保留会话历史；关联的 Git 工作树可能按 DSH 设置被清理。
+- **归档 / 移出归档**：把会话移出或移回主列表，保留会话历史；关联的 Git 工作树可能按 DSH 设置被清理。归档后的会话在 DSH 侧边栏**真正隐藏**（0.12.6），不再原地置灰。
 - **移动至工作区**：跨工作区移动时保留历史、标题、归档状态和派生会话关系，同时把 `cwd` 重写为目标工作区，实时同步活动 Agent 的运行时 `workingDirectory` 投影，并就地更新 live writer 的 header，使挂起的工具调用继续落到新路径。若会话的 `cwd` 本来就等于目标工作区、只是归属未登记，则只补全归属记录，不改写 `cwd`、不重写或移动工件、不重启会话。
 - **迁移 Agent 预设**：原预设被改名或删除导致会话无法恢复时，可修复该会话。迁移会就地重写最后一条 `agent-preset/selected` 事件（若从未记录则修改会话 header），不改动历史消息。
 - 预设候选项准备完成后再显示迁移窗口。准备期间按钮显示忙碌状态，再次点击可取消；准备失败会在面板提示，支持重试。
@@ -64,6 +62,7 @@ Web UI 与 Desktop 共用本插件的 Host 与客户端功能，具体安装方�
   - **关闭开关（归档）**：执行安全检查（运行中会话拒绝归档），直接将工作区及其所有未归档会话一并归档，并从 DSH 原生侧边栏隐藏。若发生局部失败，自动执行完整回滚以确保状态一致。
   - **开启开关（恢复）**：解除工作区归档标记并恢复在原生侧边栏显示，自动恢复此前归档工作区时归档的会话；用户单独归档的会话继续保持归档。新建路径相同的工作区自动恢复显示。
 - **原生侧边栏无缝隐藏**：采用派生快照拦截与会话 ID 归属处理，隐藏工作区不会导致其会话错误流入「未分组」，支持深浅主题、持久化存储与 DSH 重启保持。
+- **归档会话从侧边栏隐藏（0.12.4–0.12.6，适配 DSH 0.4）**：`sessions.list` 派生视图同时从 `ids` 与 `byId` 移除归档会话（DSH 侧边栏分组用 `workspace.sessionIds` 查 `list.byId`，不只读 `ids`）；归档/取消归档时随 DSH 工作区通知立即重算。插件自己的会话管理面板仍读未过滤的原始快照，因此「已归档」筛选能看到这些会话并取消归档，侧边栏则不显示它们。
 
 ## 2 UI入口
 
@@ -85,55 +84,47 @@ Web UI 与 Desktop 共用本插件的 Host 与客户端功能，具体安装方�
 
 ## 3 安装
 
-### 3.1 从插件安装
+### 3.1 从官方插件市场安装（上游 `dsh-session-manager`，非本 fork）
 
-在 DSH 的 **插件** 中添加插件，搜索 `dsh-session-manager` 并安装。该方式适用于官方 Web UI 和 Desktop 客户端。
+在 DSH 的 **插件** 中搜索 `dsh-session-manager`（npm 官方包）并安装。该方式适用于官方 Web UI 和 Desktop 客户端。本 fork 的包名与分发渠道不同（`@zhang/dsh-session-manager`、自建 tgz），**不能**用这种方式装到，见 3.4。
 
-### 3.2 从第三方插件市场安装
+### 3.2 上游第三方插件市场
 
-本插件已被 [dsh-market](https://github.com/dsh-market/dsh-market) 和 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 收录。
+上游项目已被 [dsh-market](https://github.com/dsh-market/dsh-market) 和 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 收录；收录与安装命令均指上游官方包，不是本 fork。
 
-### 3.3 通过 CLI 安装至 Web profile
-
-从 npm 安装：
+### 3.3 通过 CLI 安装上游包至 Web profile
 
 ```powershell
+# 上游官方包
 dsh plugin --profile web add npm:dsh-session-manager
-```
-
-从 GitHub 安装：
-
-```powershell
+# 上游 GitHub 仓库
 dsh plugin --profile web add github:hkkz9522/dsh-session-manager
 ```
 
-安装后重启 DSH Web。若浏览器仍加载旧的客户端代码，可使用 `Ctrl+Shift+R` 强制刷新。
+安装后重启 DSH Web。若页面仍加载旧客户端，用 `Ctrl+Shift+R` 强制刷新。`desktop` profile 由 Desktop 客户端管理，不通过普通 `dsh` CLI 修改。
 
-> `desktop` profile 由官方 Desktop 客户端管理，普通 `dsh` CLI 不用于修改该 profile。Desktop 用户请通过客户端内的 **插件** 安装插件。
+### 3.4 本 fork：打包、安装与本地开发
 
-### 3.4 本地开发 / 测试
-
-#### Web profile
-
-通过 CLI 安装本地仓库：
+本 fork 以 `@zhang/dsh-session-manager` 包名、`zhang-dsh-session-manager-<version>.tgz` 产物分发（当前 0.12.6），不发布 npm，安装源固定为本地 tgz：
 
 ```powershell
-dsh plugin --profile web add <本仓库路径>
+# 1) 在插件源码目录打包（Node / pnpm 来自 DSH 自带 runtime，Node 24）
+$node = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\dsh-home\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
+$pnpm = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\dsh-home\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+$dist = 'D:\01_DevelopmentTool\16_DeepSeekHarness-Data_01\plugins\dist'
+& $node $pnpm pack --pack-destination $dist
 ```
 
-本地仓库会作为插件 checkout 链接到当前 profile，适合直接修改源码并进行测试。
+2) 在 DSH 插件管理器中先 `remove_bundle` 移除 `@zhang/dsh-session-manager`，再 `install_bundle` 安装 `file:D:/01_DevelopmentTool/16_DeepSeekHarness-Data_01/plugins/dist/zhang-dsh-session-manager-0.12.6.tgz`；两次都应为 `application: applied`。**不要用 `link:` 安装**（移除时可能清空源码目录）。
 
-#### Desktop 客户端
+3) 生效：改动 `lib/index.js`（Host）需重启 DSH；改动 `lib/client.js`（Client）重新加载页面即可；`cordis.patch.yml` 需重启。安装后可在 `profiles\desktop\node_modules\@zhang\dsh-session-manager\package.json` 确认版本。
 
-在官方 Desktop 客户端中打开 **插件**，使用本地仓库的绝对路径作为安装源。
-
-对于 Client 端代码，在 HMR 正常工作的情况下，保存修改后可以自动重新加载；若修改未立即生效，可重新加载当前界面或重启对应的 DSH Web / Desktop 客户端。
-
-修改插件依赖、`package.json`、bundle 配置等安装或加载相关内容后，建议重新安装插件或重启对应客户端。
+本 fork 的发布闭环以 tgz 为准，不依赖 HMR 或链接安装。
 
 ## 4 安全说明
 
 - **删除不可恢复**，UI 始终要求二次确认；删除前校验会话 ID、目录边界和工件 header，不允许通过路径穿越、符号链接或 junction 操作其他目录。
+- **删除预览凭据（0.12.1）**：`/delete-preview`（GET/POST）返回一次性 `previewToken`，`/delete` 与批量删除必须携带；缺凭据 409 `delete-preview-required`；凭据绑定 peer、路由、目标 ID 列表与 2 分钟有效期，消费即失效。预览后新增的子会话不在允许范围内则拒绝删除（409），避免确认 A 却删掉 A+B。
 - 移动和迁移预设保留 live session / agent；只有删除才会取消运行并释放会话。移动会更新保存的 cwd 和 live writer 的 header。
 - 会话管理列表隐藏 subagent 会话，移动接口也拒绝 subagent；尚未落盘的空白会话不能跨工作区移动。
 - 冷会话重写保留原工件格式（V1 / V2 / V3 / V4 都可读，绝不强制升级）。损坏或截断的 Zstd 日志、缺少完整尾行的 JSONL 会拒绝移动 / 重写，不会把部分历史当作完整日志保存。
@@ -141,7 +132,7 @@ dsh plugin --profile web add <本仓库路径>
 - **工作区归档事务保护**：若工作区内存在运行中会话则拒绝归档；批量归档会话若中途遇到异常会自动回滚已变更状态，避免部分成功导致状态不一致。
 - 启动时若发现 `cwd` 对应已注册工作区但归属记录遗漏的会话，会通过 DSH 官方接口补全登记（幂等）；扫描不完整时只跳过清理，不会误删现有归属，也不会清除仍在内存中或扫描期间新加入的会话。
 - 同一会话的插件写操作按顺序执行；请求体限制为 64 KiB。该队列不替代 DSH 自身的持久化写入协调。
-- **集中 API 鉴权与安全门禁**：所有 `/session-manager/api/*` 接口统一接入 DSH 官方 `connection.admit()` / `requestRejection()` 校验，严格限制仅 Owner 权限主体可调用，服务未就绪时默认拒绝（HTTP 503 Fail-Closed），有效阻断公网隧道或反向代理暴露下的未授权访问。
+- **鉴权交给 DSH（0.10.3 起）**：所有 `/session-manager/api/*` 接口注册时声明 `auth: "required"`，由 DSH `webServer` 完成认证并在 handler 第三参传入已认证 `peer`；插件不再调用 `connection.admit()`。缺少 `peer` 或服务未就绪时 fail-closed（HTTP 503）。旧实现依赖带点号的内部服务名 `connection.authentication`，DSH 2026-11-23 升级收紧注入校验后会直接抛错，因此本 fork 已移除。
 
 ## 5 兼容性
 
@@ -149,6 +140,7 @@ dsh plugin --profile web add <本仓库路径>
 
 | DeepSeek Harness (DSH) | dsh-session-manager | 环境 |
 | :--- | :--- | :--- |
+| **0.4.0-alpha.1**（本 fork，2026-12-23 安装版） | fork `0.12.6`（0.12.2 起适配） | Desktop |
 | **v0.2.2-rc.3** | `0.7.8`, `0.7.7` | Desktop |
 | **v0.2.2-rc.1** | `0.7.6` | Desktop |
 | **v0.2.1-rc.2** | `0.7.5`, `0.7.4`, `0.7.3`, `0.7.2` | Desktop |
@@ -168,17 +160,10 @@ dsh plugin --profile web add <本仓库路径>
 
 ## 6 开发
 
-- `lib/index.js` 是 host 端 ESM 插件，`lib/client.js` 是客户端 UI bundle，无需构建步骤。
-- 提交修改前请运行：
-
-```powershell
-npm run check
-npm test
-npm run check:package
-git diff --check
-```
-
-测试使用隔离临时目录和真实插件入口，不操作真实会话。CI 在 Windows / Linux、Node 22.15.0 / 24 上执行相同检查。
+- `lib/index.js` 是 host 端 ESM 插件（手写 JS），`lib/client.js` 是客户端 UI bundle，无需构建步骤。
+- 本 fork 的测试基线（2026-12-24，0.12.6）：用 DSH 自带 Node 执行 `node scripts/run-tests.mjs` → **742 项 / 740 通过 / 0 失败 / 2 跳过**（约 3.6 秒）。在当前环境请直接用 Node 跑 `scripts/run-tests.mjs`；`npm test` 会注入 `NPM_CONFIG_REGISTRY=registry.npmmirror.com`，导致与 npm registry 相关的 3 项宿主用例误红。
+- 提交前建议跑 `node --check lib/index.js`、`node --check lib/client.js`、`node scripts/run-tests.mjs`、`git diff --check`。
+- 测试使用隔离临时目录和真实插件入口，不操作真实会话。上游 CI 在 Windows / Linux、Node 22.15.0 / 24 上执行相同检查。
 
 可选集成检查：对正在运行的 DSH Web profile 测试实例执行 `node scripts/smoke-test.mjs`；它会请求实际服务，不属于默认单元测试。
 

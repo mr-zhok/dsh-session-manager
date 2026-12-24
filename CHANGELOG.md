@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.12.6 — 2026-12-24
+
+- **fix(panel)**: 会话管理面板「已归档」筛选看不到已归档会话。根因：面板用的 `props.useSessions` 是宿主标准 hook，绑定在已被 `installSessionsModel` 过滤过的 `sessions.list` 上，归档会话被从 `ids`/`byId` 移除后，面板也拿不到了。修法：面板仍通过宿主 hook 订阅以获得重渲染，但渲染数据改读 `workspaceArchiveStore.rawSessionsSnapshot()`（未过滤的原始快照）；`useWorkspaces` 不变，`archivedSessionIds` 仍由宿主快照提供。归档会话重新出现在面板里，可查看/取消归档；侧边栏仍不显示归档会话。
+- **test**: 全量 **742 项 / 740 通过 / 0 失败**。
+
+## 0.12.5 — 2026-12-24
+
+- **fix(archive)**: 归档会话在侧边栏仍原地置灰——补上 `byId` 过滤。DSH 侧边栏分组（`tree.ts:groupByWorkspace`）遍历 `workspace.sessionIds` 后用 `list.byId[id]` 取会话摘要，**不看 `list.ids`**；0.12.4 只过滤了 `ids`，所以工作区组里的会员仍能解析出来。现在 `getSessionsView()` 同时从 `byId` 移除归档会话（`projectionsBySession` 等其它字段保留）；插件面板仍读原始快照（`rawSessionsSnapshot()` 的 `byId` 保留），可见并可取消归档。
+- **test**: 回归用例补断言——归档后侧边栏 `byId` 不含该会话、插件面板原始快照仍含它；全量 **742 项 / 740 通过 / 0 失败**。
+
+## 0.12.4 — 2026-12-24
+
+- **fix(archive)**: 归档会话后不再在 DSH 侧边栏置灰显示，而是从侧边栏会话快照的 `ids` 中真正隐藏（用户要求「归档后就不在工作区展示，和以前一样」）。根因：DSH 0.4 的 `archivedFilter` 为 `show` 时归档会话原地置灰；该视图状态属于 DSH 私有 view store（`dsh.workspace.view.v5`），插件无法改写。修法：`hiddenSessionIds()` 并入 `rawSnapshot().archivedSessionIds`，`getSessionsView()` 把归档会话从侧边栏会话列表过滤掉（`byId` 保留）；插件自己的面板读原始快照，仍显示「已归档」徽章并可取消归档。`installWorkspaceModel` 的 `wrappedSubscribe` 在 DSH 原生工作区通知时同时唤醒会话订阅者，归档后立即重算并移除该行。
+- **test**: 新增 1 项回归用例（单独归档会话从侧边栏 sessions 快照消失、插件面板保留、取消归档后恢复）。全量 **742 项 / 740 通过 / 0 失败**。
+
+## 0.12.3 — 2026-12-16
+
+- **fix(version)**: `lib/index.js` 中三处 `adapter.pluginVersion() || "0.11.0"` 的版本兜底值更新为 `0.12.2`（当前版本；`pluginVersion()` 读不到版本时才会用到），避免 `/update/check`、`/update/install`、`/update/status` 在异常路径上报告错误的当前版本。
+- **docs**: 同步开发文档（`DSH会话开发\DSH会话插件开发.md`）：版本/测试数/打包产物名更新到 0.12.2，补 0.12.0–0.12.2 演进、6.10（删除预览凭据）与 6.11（工作区归档未分组）两节，更新路由表与文件清单，删减重复的目录编码说明和会话涂色大段设计详情。
+
 ## 0.12.2 — 2026-12-16
 
 修复工作区归档相关缺陷（上游 v0.8.1 未修其中「未分组」根因，本 fork 自行修）：
